@@ -7,7 +7,8 @@
   const load = () => { try { return JSON.parse(localStorage.getItem(LS)) || []; } catch { return []; } };
   const save = l => localStorage.setItem(LS, JSON.stringify(l));
   let cfg, results = [], sources = new Set(), failures = [], showAll = false;
-  let clockOffset = 0, clockOk = false, wsLive = false;
+  let clockOffset = 0, clockOk = false, wsLive = false, staticMode = false; // staticMode: no server (e.g. GitHub Pages), browser talks to Binance directly
+  const DEFAULT_CFG = { symbols: ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'ADA', 'LINK', 'AVAX'], timeframes: ['15m'], pages: { '15m': 6 } };
   const skipped = new Map(); // id -> reason, signals we refused to enter (late / price ran / stale)
   const serverNow = () => Date.now() + clockOffset; // Binance exchange time
 
@@ -19,7 +20,7 @@
     for (let i = 0; i < 3; i++) {
       try {
         const t0 = Date.now(); let st;
-        try { st = (await j('/api/time')).serverTime; } catch { st = await B.fetchServerTime((u, o) => fetch(u, o)); }
+        try { if (staticMode) throw 0; st = (await j('/api/time')).serverTime; } catch { st = await B.fetchServerTime((u, o) => fetch(u, o)); }
         const t1 = Date.now(), rtt = t1 - t0, off = st + rtt / 2 - t1;
         if (!best || rtt < best.rtt) best = { rtt, off };
       } catch (e) { /* try again */ }
@@ -29,7 +30,7 @@
 
   // ---- candles: ask our server first; if it can't reach Binance, fetch straight from Binance in this browser ----
   async function candles(sym, tf, pages) {
-    try { return await j(`/api/candles?symbol=${sym}&tf=${tf}&pages=${pages || 1}`); }
+    try { if (staticMode) throw new Error('no server'); return await j(`/api/candles?symbol=${sym}&tf=${tf}&pages=${pages || 1}`); }
     catch (serverErr) {
       try { const d = await B.fetchKlinesDeep((u, o) => fetch(u, o), sym, tf, pages || 1, 6000); d.source += ' (browser direct)'; return d; }
       catch (e) { throw new Error('server: ' + serverErr.message + ' / browser: ' + e.message); }
@@ -232,7 +233,7 @@
   $('toggle').onclick = () => { showAll = !showAll; render(); };
   $('reset').onclick = () => { if (confirm('Clear the saved live record?')) { localStorage.removeItem(LS); skipped.clear(); render(); } };
   (async () => {
-    cfg = await j('/api/config');
+    try { cfg = await j('/api/config'); } catch { cfg = DEFAULT_CFG; staticMode = true; }
     await syncClock(); setInterval(syncClock, 300000);
     for (const tf of cfg.timeframes) { doneBoundary[tf] = Math.floor(serverNow() / TFMS[tf]) * TFMS[tf]; }
     await Promise.all(cfg.timeframes.map(tf => refreshTf(tf, 0)));

@@ -7,7 +7,7 @@ const PAGES = { '15m': 6 }; // history depth: 6 x 1000 candles = ~62 days of 15m
 const SYMBOLS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'ADA', 'LINK', 'AVAX'];
 
 const cache = new Map();
-const Binance = require('./public/binance.js');
+const Binance = require('./docs/binance.js');
 const fetchCandles = (symbol, tf, pages) => pages > 1 ? Binance.fetchKlinesDeep(fetch, symbol, TF[tf].bin, pages, 8000) : Binance.fetchKlines(fetch, symbol, TF[tf].bin, 1000, 8000);
 
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
@@ -28,8 +28,8 @@ function createServer() {
       try { const data = await fetchCandles(symbol, tf, pages); cache.set(key, { at: Date.now(), data }); return send(200, data); }
       catch (e) { return send(502, { error: e.message }); }
     }
-    const file = path.join(__dirname, 'public', u.pathname === '/' ? 'index.html' : path.normalize(u.pathname).replace(/^(\.\.[\/\\])+/, ''));
-    if (!file.startsWith(path.join(__dirname, 'public'))) return send(403, 'forbidden', 'text/plain');
+    const file = path.join(__dirname, 'docs', u.pathname === '/' ? 'index.html' : path.normalize(u.pathname).replace(/^(\.\.[\/\\])+/, ''));
+    if (!file.startsWith(path.join(__dirname, 'docs'))) return send(403, 'forbidden', 'text/plain');
     fs.readFile(file, (err, buf) => err ? send(404, 'not found', 'text/plain') : send(200, buf, MIME[path.extname(file)] || 'application/octet-stream'));
   });
 }

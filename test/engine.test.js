@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const E = require('../public/engine.js');
+const E = require('../docs/engine.js');
 const { synth } = require('./helpers.js');
 
 const flat = (n, p = 100) => Array.from({ length: n }, (_, i) => ({ t: i * 3600000, o: p, h: p + 1, l: p - 1, c: p, v: 10 }));
@@ -67,7 +67,7 @@ test('server parses Binance klines and reports a clear error when unreachable', 
 });
 
 test('binance.js: rotates mirrors, remembers the working one, reports all errors', async () => {
-  const B = require('../public/binance.js'), seen = [];
+  const B = require('../docs/binance.js'), seen = [];
   const rows = [[1, '1', '2', '0.5', '1.5', '9']];
   const ok = host => async url => { seen.push(new URL(url).origin); return url.startsWith(host) ? { ok: true, json: async () => rows } : { ok: false, status: 451 }; };
   const r = await B.fetchKlines(ok('https://api2.binance.com'), 'ETH', '1h');
@@ -77,7 +77,7 @@ test('binance.js: rotates mirrors, remembers the working one, reports all errors
   await assert.rejects(B.fetchKlines(async () => ({ ok: false, status: 451 }), 'ETH', '1h'), e => (e.message.match(/HTTP 451/g) || []).length === B.REST_HOSTS.length);
 });
 test('binance.js: tick stream subscribes to trade+bookTicker, parses ms trades, rotates host on failure', async () => {
-  const B = require('../public/binance.js'), urls = [];
+  const B = require('../docs/binance.js'), urls = [];
   class FakeWS { constructor(u) { urls.push(u); setTimeout(() => this.onclose && this.onclose(), 0); } close() {} }
   const h = B.streamTicks(FakeWS, ['BTC', 'ETH'], () => {}, () => {});
   await new Promise(r => setTimeout(r, 3200)); h.close();
@@ -98,7 +98,7 @@ test('rMultiple matches simulate() accounting', () => {
 });
 
 test('live.js: late signals, stale feeds, vanished entries are refused', () => {
-  const L = require('../public/live.js'), H = 36e5, now = 10 * H + 20000, book = { bid: 100, ask: 100.1, at: 1000 };
+  const L = require('../docs/live.js'), H = 36e5, now = 10 * H + 20000, book = { bid: 100, ask: 100.1, at: 1000 };
   const base = { sig: { side: 'long', sl: 98, tpR: 2 }, sigPx: 100, barClose: 10 * H, now, book, localNow: 2000, tfMs: H };
   assert.equal(L.decide(base).action, 'enter'); assert.equal(L.decide(base).fill, 100.1);
   assert.match(L.decide({ ...base, now: 10 * H + 400000 }).reason, /late/);
@@ -110,7 +110,7 @@ test('live.js: late signals, stale feeds, vanished entries are refused', () => {
   assert.equal(L.signalMaxAge(9e5), 90000); assert.equal(L.signalMaxAge(864e5), 300000);
 });
 test('live.js: candle freshness uses exchange time and a 3s publish grace', () => {
-  const L = require('../public/live.js'), H = 36e5, mk = t => [{ t }];
+  const L = require('../docs/live.js'), H = 36e5, mk = t => [{ t }];
   assert.equal(L.candlesFresh(mk(9 * H), 10 * H + 5000, H).fresh, true);         // newest closed bar present
   assert.equal(L.candlesFresh(mk(8 * H), 10 * H + 1000, H).fresh, true);         // just closed, in grace
   assert.equal(L.candlesFresh(mk(8 * H), 10 * H + 8000, H).fresh, false);        // missing past grace = late feed
@@ -128,7 +128,7 @@ test('pooled gate rejects a strategy that works on one coin only', () => {
 });
 
 test('binance.js: deep history pages backwards with endTime and merges oldest->newest', async () => {
-  const B = require('../public/binance.js'), calls = [];
+  const B = require('../docs/binance.js'), calls = [];
   const page = (from, n) => Array.from({ length: n }, (_, i) => [from + i, '1', '1', '1', '1', '1']);
   const fetchImpl = async url => { const u = new URL(url), end = u.searchParams.get('endTime'); calls.push(end);
     const hi = end ? +end : 5000, rows = page(hi - 999, 1000); return { ok: true, json: async () => rows }; };

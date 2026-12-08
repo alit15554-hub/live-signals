@@ -3,12 +3,16 @@
 Crypto signals dashboard that only shows signals from strategies that have passed a cost-aware,
 walk-forward backtest, and keeps an honest forward-tested record of every signal it emits.
 
+**Hosted link (GitHub Pages, no server needed):** repo Settings -> Pages -> Source "Deploy from a branch" -> pick the
+branch and the `/docs` folder -> Save. The site is then at https://alit15554-hub.github.io/live-signals/ . Without
+`server.js` the page talks to Binance directly from your browser (the source label reads "browser direct").
+
 ```
 node server.js          # live data (needs internet access to Binance), http://localhost:3000
 npm test
 ```
 
-**Binance spot data routes** (`public/binance.js`, no API key)
+**Binance spot data routes** (`docs/binance.js`, no API key)
 1. Server REST proxy: tries `data-api.binance.vision`, `api.binance.com`, `api-gcp`, `api1`-`api4` in turn and
    remembers the one that worked.
 2. Browser direct: if the server can't reach Binance, the page fetches the same klines itself (your browser may
@@ -25,7 +29,7 @@ candles) because 1000 candles (~10 days) let a lucky strategy pass. On those ~62
 strategies lost money out of sample, so on 15m the app currently qualifies nothing and emits no signals.
 (Set `ENABLED_TF = ['15m','1h','4h','1d']` to bring the other timeframes back; 4h had 4 qualified strategies.)
 
-**Real, live, not late (`public/live.js`)** — there is no demo or synthetic mode in the app.
+**Real, live, not late (`docs/live.js`)** — there is no demo or synthetic mode in the app.
 - Time is Binance's server clock (offset measured at start, re-measured every 5 min), not your PC's.
 - Right after each candle closes, that timeframe is re-fetched (retrying for ~6 s); candle data older than the newest
   closed bar is flagged late and its markets produce no signals.
@@ -38,7 +42,7 @@ strategies lost money out of sample, so on 15m the app currently qualifies nothi
 
 **How it works**
 - `server.js` serves the page and proxies candles from Binance public market data (up to 1000 candles per market/timeframe, no API key). No dependencies.
-- `public/engine.js` has indicators, 10 fixed-rule strategies (Zone Reversal, Trend Pullback, Volume Breakout,
+- `docs/engine.js` has indicators, 10 fixed-rule strategies (Zone Reversal, Trend Pullback, Volume Breakout,
   Bollinger Reversion, RSI Exhaustion, EMA Cross, Squeeze Breakout, MACD Pullback, Donchian 55, EMA Bounce — textbook
   rules, parameters not tuned), a backtester (0.1% fee/side, 0.05% slippage, stop-before-target in the same candle,
   48-bar max hold) and the qualification gate.
