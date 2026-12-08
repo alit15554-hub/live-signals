@@ -55,3 +55,13 @@ test('pure random walk should not systematically qualify', () => {
   console.log('  noise false-positive rate: ' + qualified + '/' + tested);
   assert.ok(qualified / tested < 0.15);
 });
+
+test('server parses Binance klines and reports a clear error when unreachable', async () => {
+  const { fetchCandles } = require('../server.js'), real = global.fetch;
+  global.fetch = async url => ({ ok: true, json: async () => [[1700000000000, '10', '12', '9', '11', '100', 0], [1700003600000, '11', '13', '10', '12', '50', 0]], url });
+  const r = await fetchCandles('BTC', '1h');
+  assert.equal(r.source, 'Binance'); assert.deepStrictEqual(r.candles[1], { t: 1700003600000, o: 11, h: 13, l: 10, c: 12, v: 50 });
+  global.fetch = async () => ({ ok: false, status: 451 });
+  await assert.rejects(fetchCandles('BTC', '1h'), /HTTP 451/);
+  global.fetch = real;
+});

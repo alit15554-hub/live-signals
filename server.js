@@ -1,8 +1,7 @@
-// Zero-dependency server: serves /public and proxies live candles (Binance -> Crypto.com fallback).
+// Zero-dependency server: serves /public and proxies live candles (Binance only).
 // Usage: node server.js [--demo]   (PORT env optional). --demo serves SYNTHETIC data for UI testing only.
 const http = require('http'), fs = require('fs'), path = require('path');
-const TF = { '15m': { bin: '15m', cdc: '15m', ms: 9e5 }, '1h': { bin: '1h', cdc: '1h', ms: 36e5 },
-  '4h': { bin: '4h', cdc: '4h', ms: 144e5 }, '1d': { bin: '1d', cdc: '1D', ms: 864e5 } };
+const TF = { '15m': { bin: '15m', ms: 9e5 }, '1h': { bin: '1h', ms: 36e5 }, '4h': { bin: '4h', ms: 144e5 }, '1d': { bin: '1d', ms: 864e5 } };
 const SYMBOLS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'ADA', 'LINK', 'AVAX'];
 
 // ---- seeded synthetic candles (demo + tests only) ----
@@ -30,19 +29,12 @@ async function getJSON(url) {
 async function fetchCandles(symbol, tf) {
   const cfg = TF[tf];
   const errors = [];
-  for (const host of ['https://data-api.binance.vision', 'https://api.binance.com']) {
+  for (const host of ['https://data-api.binance.vision', 'https://api.binance.com', 'https://api1.binance.com']) {
     try {
       const k = await getJSON(`${host}/api/v3/klines?symbol=${symbol}USDT&interval=${cfg.bin}&limit=1000`);
       return { source: 'Binance', candles: k.map(x => ({ t: x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5] })) };
     } catch (e) { errors.push(e.message); }
   }
-  try {
-    const j = await getJSON(`https://api.crypto.com/exchange/v1/public/get-candlestick?instrument_name=${symbol}_USDT&timeframe=${cfg.cdc}&count=300`);
-    const rows = (j.result && j.result.data) || j.data || [];
-    const candles = rows.map(x => ({ t: x.t || Date.parse(x.timestamp), o: +(x.o || x.open), h: +(x.h || x.high), l: +(x.l || x.low), c: +(x.c || x.close), v: +(x.v || x.volume) }))
-      .sort((a, b) => a.t - b.t);
-    if (candles.length) return { source: 'Crypto.com', candles };
-  } catch (e) { errors.push(e.message); }
   throw new Error(errors.join(' | '));
 }
 
@@ -66,7 +58,7 @@ function createServer(demo) {
     fs.readFile(file, (err, buf) => err ? send(404, 'not found', 'text/plain') : send(200, buf, MIME[path.extname(file)] || 'application/octet-stream'));
   });
 }
-module.exports = { synth, createServer, SYMBOLS, TF };
+module.exports = { fetchCandles, synth, createServer, SYMBOLS, TF };
 if (require.main === module) {
   const demo = process.argv.includes('--demo'), port = process.env.PORT || 3000;
   createServer(demo).listen(port, () => console.log(`Live Signals on http://localhost:${port}` + (demo ? '  [DEMO: synthetic data]' : '')));

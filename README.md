@@ -4,13 +4,13 @@ Crypto signals dashboard that only shows signals from strategies that have passe
 walk-forward backtest, and keeps an honest forward-tested record of every signal it emits.
 
 ```
-node server.js          # live data (needs internet access to Binance or Crypto.com), http://localhost:3000
+node server.js          # live data (needs internet access to Binance), http://localhost:3000
 node server.js --demo   # synthetic data, UI testing only
 npm test
 ```
 
 **How it works**
-- `server.js` serves the page and proxies candles (Binance public data, Crypto.com as fallback). No dependencies.
+- `server.js` serves the page and proxies candles from Binance public market data (up to 1000 candles per market/timeframe, no API key). No dependencies.
 - `public/engine.js` has indicators, three fixed-rule strategies (Zone Reversal from the RZI Pine indicator,
   Trend Pullback, Volume Breakout), a backtester (0.1% fee/side, 0.05% slippage, stop-before-target in the same
   candle, 48-bar max hold), and the qualification gate.
