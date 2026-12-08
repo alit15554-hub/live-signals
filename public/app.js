@@ -8,6 +8,21 @@
   const save = l => localStorage.setItem(LS, JSON.stringify(l));
   let cfg, results = [], sources = new Set(), failures = [], showAll = false;
 
+  // Candles: ask our server first; if it can't reach Binance, fetch straight from Binance in this browser.
+  async function candles(sym, tf) {
+    try { return await j(`/api/candles?symbol=${sym}&tf=${tf}`); }
+    catch (serverErr) {
+      if (cfg.demo) throw serverErr;
+      try { const d = await window.Binance.fetchKlines((u, o) => fetch(u, o), sym, tf, 1000, 6000); d.source += ' (browser direct)'; return d; }
+      catch (e) { throw new Error('server: ' + serverErr.message + ' / browser: ' + e.message); }
+    }
+  }
+  const prices = {}; let renderTimer = null;
+  function startStream() {
+    if (cfg.demo || !window.WebSocket) return;
+    window.Binance.streamPrices(WebSocket, cfg.symbols, (s, p) => { prices[s] = p; if (!renderTimer) renderTimer = setTimeout(() => { renderTimer = null; render(); }, 1000); },
+      (ok, host) => { $('ws').textContent = ok ? 'price stream: live (' + host + ')' : 'price stream: reconnecting…'; });
+  }
   async function j(url) { const r = await fetch(url); const b = await r.json(); if (!r.ok) throw new Error(b.error || r.status); return b; }
 
   async function refresh() {
@@ -15,7 +30,7 @@
     const jobs = [];
     for (const s of cfg.symbols) for (const tf of cfg.timeframes) jobs.push((async () => {
       try {
-        const d = await j(`/api/candles?symbol=${s}&tf=${tf}`); sources.add(d.source);
+        const d = await candles(s, tf); sources.add(d.source);
         const now = Date.now(), c = d.candles.filter(x => x.t + TFMS[tf] <= now); // closed candles only
         if (c.length < 300) throw new Error('only ' + c.length + ' candles');
         const ind = E.indicators(c);
@@ -72,7 +87,7 @@
 
     const open = ledger.filter(x => x.status === 'open').sort((a, b) => b.t - a.t);
     $('open').innerHTML = open.length ? open.map(x => {
-      const r = results.find(y => y.symbol === x.symbol && y.tf === x.tf && y.key === x.key), last = r ? r.c[r.c.length - 1].c : x.entry;
+      const r = results.find(y => y.symbol === x.symbol && y.tf === x.tf && y.key === x.key), last = prices[x.symbol] || (r ? r.c[r.c.length - 1].c : x.entry);
       const dir = x.side === 'long' ? 1 : -1, risk = Math.abs(x.entry - x.sl), tp = x.entry + dir * risk * x.tpR, cur = dir * (last - x.entry) / risk;
       const q = r && r.q.oos;
       return `<div class="card ${x.side}"><div class="row"><span class="big">${x.symbol}/USDT <span class="${x.side === 'long' ? 'up' : 'dn'}">${x.side.toUpperCase()}</span></span><span class="mut">${x.tf}</span></div>
@@ -98,5 +113,5 @@
 
   $('toggle').onclick = () => { showAll = !showAll; render(); };
   $('reset').onclick = () => { if (confirm('Clear the saved live record?')) { localStorage.removeItem(LS); reconcile(); render(); } };
-  (async () => { cfg = await j('/api/config'); await refresh(); setInterval(refresh, 60000); })();
+  (async () => { cfg = await j('/api/config'); await refresh(); startStream(); setInterval(refresh, 60000); })();
 })();

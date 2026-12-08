@@ -60,8 +60,30 @@ test('server parses Binance klines and reports a clear error when unreachable', 
   const { fetchCandles } = require('../server.js'), real = global.fetch;
   global.fetch = async url => ({ ok: true, json: async () => [[1700000000000, '10', '12', '9', '11', '100', 0], [1700003600000, '11', '13', '10', '12', '50', 0]], url });
   const r = await fetchCandles('BTC', '1h');
-  assert.equal(r.source, 'Binance'); assert.deepStrictEqual(r.candles[1], { t: 1700003600000, o: 11, h: 13, l: 10, c: 12, v: 50 });
+  assert.equal(r.source, 'Binance spot'); assert.deepStrictEqual(r.candles[1], { t: 1700003600000, o: 11, h: 13, l: 10, c: 12, v: 50 });
   global.fetch = async () => ({ ok: false, status: 451 });
   await assert.rejects(fetchCandles('BTC', '1h'), /HTTP 451/);
   global.fetch = real;
+});
+
+test('binance.js: rotates mirrors, remembers the working one, reports all errors', async () => {
+  const B = require('../public/binance.js'), seen = [];
+  const rows = [[1, '1', '2', '0.5', '1.5', '9']];
+  const ok = host => async url => { seen.push(new URL(url).origin); return url.startsWith(host) ? { ok: true, json: async () => rows } : { ok: false, status: 451 }; };
+  const r = await B.fetchKlines(ok('https://api2.binance.com'), 'ETH', '1h');
+  assert.equal(r.host, 'api2.binance.com'); assert.equal(r.candles[0].c, 1.5);
+  seen.length = 0; await B.fetchKlines(ok('https://api2.binance.com'), 'ETH', '1h');
+  assert.equal(seen[0], 'https://api2.binance.com', 'starts from last working host');
+  await assert.rejects(B.fetchKlines(async () => ({ ok: false, status: 451 }), 'ETH', '1h'), e => (e.message.match(/HTTP 451/g) || []).length === B.REST_HOSTS.length);
+});
+test('binance.js: price stream parses ticks and rotates host on failure', async () => {
+  const B = require('../public/binance.js'), urls = [], got = [];
+  class FakeWS { constructor(u) { urls.push(u); FakeWS.last = this; setTimeout(() => this.onclose && this.onclose(), 0); } close() {} }
+  const h = B.streamPrices(FakeWS, ['BTC', 'ETH'], (s, p) => got.push([s, p]));
+  await new Promise(r => setTimeout(r, 3200)); h.close();
+  assert.ok(urls.length >= 2 && urls[0] !== urls[1] && urls[0].includes('btcusdt@miniTicker/ethusdt@miniTicker'));
+  const ws2 = []; class W2 { constructor() { ws2.push(this); } close() {} }
+  const h2 = B.streamPrices(W2, ['BTC'], (s, p) => got.push([s, p]));
+  ws2[0].onmessage({ data: JSON.stringify({ stream: 'btcusdt@miniTicker', data: { s: 'BTCUSDT', c: '47000.5' } }) }); h2.close();
+  assert.deepStrictEqual(got[0], ['BTC', 47000.5]);
 });

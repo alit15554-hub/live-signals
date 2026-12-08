@@ -9,6 +9,15 @@ node server.js --demo   # synthetic data, UI testing only
 npm test
 ```
 
+**Binance spot data routes** (`public/binance.js`, no API key)
+1. Server REST proxy: tries `data-api.binance.vision`, `api.binance.com`, `api-gcp`, `api1`-`api4` in turn and
+   remembers the one that worked.
+2. Browser direct: if the server can't reach Binance, the page fetches the same klines itself (your browser may
+   be allowed where the server isn't). The source pill then says "(browser direct)".
+3. WebSocket `miniTicker` stream (`data-stream.binance.vision`, then `stream.binance.com`) for real-time prices on
+   open signal cards, auto-reconnecting and rotating hosts.
+Signals themselves still use closed candles only.
+
 **How it works**
 - `server.js` serves the page and proxies candles from Binance public market data (up to 1000 candles per market/timeframe, no API key). No dependencies.
 - `public/engine.js` has indicators, three fixed-rule strategies (Zone Reversal from the RZI Pine indicator,

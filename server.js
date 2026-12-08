@@ -1,4 +1,4 @@
-// Zero-dependency server: serves /public and proxies live candles (Binance only).
+// Zero-dependency server: serves /public and proxies Binance spot candles (tries several Binance mirrors).
 // Usage: node server.js [--demo]   (PORT env optional). --demo serves SYNTHETIC data for UI testing only.
 const http = require('http'), fs = require('fs'), path = require('path');
 const TF = { '15m': { bin: '15m', ms: 9e5 }, '1h': { bin: '1h', ms: 36e5 }, '4h': { bin: '4h', ms: 144e5 }, '1d': { bin: '1d', ms: 864e5 } };
@@ -21,22 +21,8 @@ function synth(symbol, tf, n, seed, noiseOnly) {
 }
 
 const cache = new Map();
-async function getJSON(url) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
-  if (!res.ok) throw new Error(url.split('?')[0] + ' -> HTTP ' + res.status);
-  return res.json();
-}
-async function fetchCandles(symbol, tf) {
-  const cfg = TF[tf];
-  const errors = [];
-  for (const host of ['https://data-api.binance.vision', 'https://api.binance.com', 'https://api1.binance.com']) {
-    try {
-      const k = await getJSON(`${host}/api/v3/klines?symbol=${symbol}USDT&interval=${cfg.bin}&limit=1000`);
-      return { source: 'Binance', candles: k.map(x => ({ t: x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5] })) };
-    } catch (e) { errors.push(e.message); }
-  }
-  throw new Error(errors.join(' | '));
-}
+const Binance = require('./public/binance.js');
+const fetchCandles = (symbol, tf) => Binance.fetchKlines(fetch, symbol, TF[tf].bin, 1000, 8000);
 
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 function createServer(demo) {

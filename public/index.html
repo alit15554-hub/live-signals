@@ -28,7 +28,7 @@ button{background:var(--card);color:var(--tx);border:1px solid var(--line);borde
 </style></head><body>
 <div id="banner"></div>
 <header><h1>Live Signals <span class="mut" style="font-weight:400">· crypto · backtest-gated</span></h1>
-<div class="row" style="align-items:center"><span class="pill" id="src">loading…</span><span class="pill" id="upd"></span><button id="reset" title="Clear the saved live record">Reset record</button></div></header>
+<div class="row" style="align-items:center"><span class="pill" id="src">loading…</span><span class="pill" id="ws">price stream: off</span><span class="pill" id="upd"></span><button id="reset" title="Clear the saved live record">Reset record</button></div></header>
 <main>
 <h2>Live record (real, forward-tested)</h2><div class="kpis" id="kpis"></div>
 <h2>Open signals</h2><div id="open" class="grid"></div>
@@ -36,4 +36,4 @@ button{background:var(--card);color:var(--tx);border:1px solid var(--line);borde
 <div class="scroll"><table id="board"></table></div><p><button id="toggle"></button></p>
 <h2>Signal history</h2><div class="scroll"><table id="ledger"></table></div>
 <p class="note"><b>No signal service can promise that every signal wins.</b> A signal only appears here if its strategy passed a walk-forward backtest with costs; it is dropped again automatically if its live results turn negative. Backtests can still overfit, and testing many combinations produces some lucky passes — the live record above is the honest measure. Results in R (1R = amount risked). Not financial advice.</p>
-</main><script src="engine.js"></script><script src="app.js"></script></body></html>
+</main><script src="engine.js"></script><script src="binance.js"></script><script src="app.js"></script></body></html>
