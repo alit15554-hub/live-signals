@@ -17,11 +17,48 @@
       catch (e) { throw new Error('server: ' + serverErr.message + ' / browser: ' + e.message); }
     }
   }
-  const prices = {}; let renderTimer = null;
+  // ---- tick-by-tick: every trade updates memory immediately; the screen repaints once per frame ----
+  const tk = {}; let dirty = false, openList = [], tickCount = 0, lastRate = performance.now(), latency = 0;
+  const hms = ms => { const d = new Date(ms); return d.toLocaleTimeString([], { hour12: false }) + '.' + String(d.getMilliseconds()).padStart(3, '0'); };
+  const px = s => (tk[s] && tk[s].price) || null;
+  function onTrade(t) {
+    const o = tk[t.symbol] || (tk[t.symbol] = {});
+    o.dir = o.price == null ? 0 : Math.sign(t.price - o.price) || o.dir; o.price = t.price; o.qty = t.qty; o.time = t.time; o.sell = t.sell;
+    tickCount++; latency = Date.now() - t.time; dirty = true;
+    for (const x of openList) if (x.symbol === t.symbol) checkExit(x, t.price);
+  }
+  function onBook(b) { const o = tk[b.symbol] || (tk[b.symbol] = {}); o.bid = b.bid; o.ask = b.ask; dirty = true; }
+  // Close an open signal the instant a trade prints through its stop or target (stop wins if both at once).
+  function checkExit(x, price) {
+    const dir = x.side === 'long' ? 1 : -1, risk = Math.abs(x.entry - x.sl), tp = x.entry + dir * risk * x.tpR;
+    const hitSL = dir > 0 ? price <= x.sl : price >= x.sl, hitTP = dir > 0 ? price >= tp : price <= tp;
+    if (!hitSL && !hitTP) return;
+    const ledger = load(), y = ledger.find(z => z.id === x.id); if (!y || y.status !== 'open') return;
+    const entry = y.entry * (1 + dir * E.COSTS.slip), exit = hitSL ? y.sl - dir * E.COSTS.slip * entry : tp;
+    y.status = hitSL ? 'sl' : 'tp'; y.R = E.rMultiple(entry, exit, dir, y.sl); y.exit = exit; y.exitT = Date.now(); y.byTick = true;
+    save(ledger); openList = openList.filter(z => z.id !== x.id); render();
+  }
+  function paint() {
+    requestAnimationFrame(paint); if (!dirty) return; dirty = false;
+    for (const el of document.querySelectorAll('.tile[data-s]')) {
+      const o = tk[el.dataset.s]; if (!o || o.price == null) continue;
+      const p = el.querySelector('.p'); p.textContent = fmt(o.price); p.className = 'p ' + (o.dir > 0 ? 'flu' : o.dir < 0 ? 'fld' : '');
+      el.querySelector('.bk').textContent = o.bid ? `bid ${fmt(o.bid)} · ask ${fmt(o.ask)}` : '';
+      el.querySelector('.tr').textContent = `${o.sell ? 'sell' : 'buy'} ${o.qty} @ ${hms(o.time)}`;
+    }
+    for (const el of document.querySelectorAll('[data-live]')) {
+      const x = openList.find(z => z.id === el.dataset.live), p = x && px(x.symbol); if (!p) continue;
+      const dir = x.side === 'long' ? 1 : -1, cur = dir * (p - x.entry) / Math.abs(x.entry - x.sl);
+      el.innerHTML = `Now ${fmt(p)} <b class="${cur >= 0 ? 'up' : 'dn'}">${R(cur)}</b>`;
+    }
+    const now = performance.now();
+    if (now - lastRate >= 1000) { $('tps').textContent = `${Math.round(tickCount * 1000 / (now - lastRate))} ticks/s · ${latency} ms behind`; tickCount = 0; lastRate = now; }
+  }
   function startStream() {
     if (cfg.demo || !window.WebSocket) return;
-    window.Binance.streamPrices(WebSocket, cfg.symbols, (s, p) => { prices[s] = p; if (!renderTimer) renderTimer = setTimeout(() => { renderTimer = null; render(); }, 1000); },
-      (ok, host) => { $('ws').textContent = ok ? 'price stream: live (' + host + ')' : 'price stream: reconnecting…'; });
+    window.Binance.streamTicks(WebSocket, cfg.symbols, onTrade, onBook,
+      (ok, host) => { $('ws').textContent = ok ? 'ticks: live (' + host + ')' : 'ticks: reconnecting…'; });
+    requestAnimationFrame(paint);
   }
   async function j(url) { const r = await fetch(url); const b = await r.json(); if (!r.ok) throw new Error(b.error || r.status); return b; }
 
@@ -85,15 +122,18 @@
       ['Avg per trade', done.length ? R(st.expR) : '–'], ['Total', done.length ? R(st.totalR) : '–'], ['Profit factor', done.length ? st.pf.toFixed(2) : '–'],
       ['Open', ledger.length - done.length]].map(([k, v]) => `<div class="kpi"><small>${k}</small><b>${v}</b></div>`).join('');
 
+    $('ticks').innerHTML = cfg.symbols.map(sy => `<div class="tile" data-s="${sy}"><small>${sy}/USDT</small><div class="p">${cfg.demo ? 'demo' : '…'}</div><small class="bk"></small><small class="tr"></small></div>`).join('');
+    dirty = true;
     const open = ledger.filter(x => x.status === 'open').sort((a, b) => b.t - a.t);
+    openList = open;
     $('open').innerHTML = open.length ? open.map(x => {
-      const r = results.find(y => y.symbol === x.symbol && y.tf === x.tf && y.key === x.key), last = prices[x.symbol] || (r ? r.c[r.c.length - 1].c : x.entry);
+      const r = results.find(y => y.symbol === x.symbol && y.tf === x.tf && y.key === x.key), last = px(x.symbol) || (r ? r.c[r.c.length - 1].c : x.entry);
       const dir = x.side === 'long' ? 1 : -1, risk = Math.abs(x.entry - x.sl), tp = x.entry + dir * risk * x.tpR, cur = dir * (last - x.entry) / risk;
       const q = r && r.q.oos;
       return `<div class="card ${x.side}"><div class="row"><span class="big">${x.symbol}/USDT <span class="${x.side === 'long' ? 'up' : 'dn'}">${x.side.toUpperCase()}</span></span><span class="mut">${x.tf}</span></div>
       <div class="mut">${E.STRATEGIES[x.key].name} · signal ${new Date(x.t + TFMS[x.tf]).toLocaleString()}</div>
       <div class="lv"><div><small>Entry</small>${fmt(x.entry)}</div><div><small>Stop</small>${fmt(x.sl)}</div><div><small>Target (${x.tpR}R)</small>${fmt(tp)}</div></div>
-      <div class="row"><span>Now ${fmt(last)} <b class="${cur >= 0 ? 'up' : 'dn'}">${R(cur)}</b></span>
+      <div class="row"><span data-live="${x.id}">Now ${fmt(last)} <b class="${cur >= 0 ? 'up' : 'dn'}">${R(cur)}</b></span>
       <span class="mut">${q ? `OOS ${q.trades} trades · ${(q.winRate * 100).toFixed(0)}% win · ${R(q.expR)}` : ''}</span></div></div>`;
     }).join('') : '<div class="card empty">No open signals right now. Signals appear only when a qualified strategy fires on a freshly closed candle.</div>';
 
@@ -108,7 +148,7 @@
     const hist = ledger.slice().sort((a, b) => b.t - a.t).slice(0, 60);
     $('ledger').innerHTML = hist.length ? '<tr><th>Signal time</th><th>Market</th><th>Strategy</th><th>Side</th><th>Entry</th><th>Result</th></tr>' + hist.map(x =>
       `<tr><td>${new Date(x.t + TFMS[x.tf]).toLocaleString()}</td><td>${x.symbol} ${x.tf}</td><td>${E.STRATEGIES[x.key].name}</td><td class="${x.side === 'long' ? 'up' : 'dn'}">${x.side}</td><td>${fmt(x.entry)}</td>
-      <td>${x.status === 'open' ? '<span class="amb">open</span>' : `<b class="${x.R >= 0 ? 'up' : 'dn'}">${R(x.R)}</b> <span class="mut">${x.status}</span>`}</td></tr>`).join('') : '<tr><td class="empty">Nothing recorded yet. This record is saved in your browser and fills in as live signals fire and resolve.</td></tr>';
+      <td>${x.status === 'open' ? '<span class="amb">open</span>' : `<b class="${x.R >= 0 ? 'up' : 'dn'}">${R(x.R)}</b> <span class="mut">${x.status}${x.byTick ? ' · tick' : ''}</span>`}</td></tr>`).join('') : '<tr><td class="empty">Nothing recorded yet. This record is saved in your browser and fills in as live signals fire and resolve.</td></tr>';
   }
 
   $('toggle').onclick = () => { showAll = !showAll; render(); };

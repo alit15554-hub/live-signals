@@ -1,6 +1,6 @@
 /* Binance SPOT public market data, several routes. Works in Node (server) and the browser.
  * REST klines: tries each mirror in turn (remembers the last one that worked).
- * WebSocket miniTicker streams: real-time prices, also tries mirrors. No API key needed. */
+ * WebSocket trade + bookTicker streams: tick-by-tick, also tries mirrors. No API key needed. */
 (function (root) {
   'use strict';
   const REST_HOSTS = ['https://data-api.binance.vision', 'https://api.binance.com', 'https://api-gcp.binance.com',
@@ -30,16 +30,25 @@
     throw new Error(errors.join(' | '));
   }
 
-  // Live prices. onTick(symbol, price). Returns {close()}. Reconnects and rotates hosts on failure.
-  function streamPrices(WS, symbols, onTick, onStatus) {
+  // Tick-by-tick: every individual trade (@trade, millisecond timestamps) plus best bid/ask (@bookTicker).
+  // onTrade({symbol, price, qty, time (trade time, ms), sell (true if aggressor sold)})
+  // onBook({symbol, bid, ask}). Reconnects and rotates hosts on failure. Returns {close()}.
+  function streamTicks(WS, symbols, onTrade, onBook, onStatus) {
     let i = 0, ws = null, closed = false, timer = null;
-    const streams = symbols.map(s => s.toLowerCase() + 'usdt@miniTicker').join('/');
+    const streams = symbols.flatMap(s => [s.toLowerCase() + 'usdt@trade', s.toLowerCase() + 'usdt@bookTicker']).join('/');
     function open() {
       if (closed) return;
       const host = WS_HOSTS[i % WS_HOSTS.length];
       ws = new WS(`${host}/stream?streams=${streams}`);
       ws.onopen = () => onStatus && onStatus(true, host.replace('wss://', ''));
-      ws.onmessage = ev => { try { const d = JSON.parse(ev.data).data; if (d && d.s) onTick(d.s.replace(/USDT$/, ''), +d.c); } catch (e) {} };
+      ws.onmessage = ev => {
+        try {
+          const d = JSON.parse(ev.data).data; if (!d || !d.s) return;
+          const symbol = d.s.replace(/USDT$/, '');
+          if (d.e === 'trade') onTrade({ symbol, price: +d.p, qty: +d.q, time: d.T, sell: !!d.m });
+          else if (d.b !== undefined && d.a !== undefined && onBook) onBook({ symbol, bid: +d.b, ask: +d.a });
+        } catch (e) {}
+      };
       const retry = () => { if (closed) return; onStatus && onStatus(false); i++; clearTimeout(timer); timer = setTimeout(open, 3000); };
       ws.onclose = retry; ws.onerror = () => { try { ws.close(); } catch (e) {} };
     }
@@ -47,6 +56,6 @@
     return { close() { closed = true; clearTimeout(timer); try { ws && ws.close(); } catch (e) {} } };
   }
 
-  const B = { REST_HOSTS, WS_HOSTS, parseKlines, fetchKlines, streamPrices };
+  const B = { REST_HOSTS, WS_HOSTS, parseKlines, fetchKlines, streamTicks };
   if (typeof module !== 'undefined' && module.exports) module.exports = B; else root.Binance = B;
 })(typeof self !== 'undefined' ? self : this);

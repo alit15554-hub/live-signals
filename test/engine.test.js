@@ -76,14 +76,23 @@ test('binance.js: rotates mirrors, remembers the working one, reports all errors
   assert.equal(seen[0], 'https://api2.binance.com', 'starts from last working host');
   await assert.rejects(B.fetchKlines(async () => ({ ok: false, status: 451 }), 'ETH', '1h'), e => (e.message.match(/HTTP 451/g) || []).length === B.REST_HOSTS.length);
 });
-test('binance.js: price stream parses ticks and rotates host on failure', async () => {
-  const B = require('../public/binance.js'), urls = [], got = [];
-  class FakeWS { constructor(u) { urls.push(u); FakeWS.last = this; setTimeout(() => this.onclose && this.onclose(), 0); } close() {} }
-  const h = B.streamPrices(FakeWS, ['BTC', 'ETH'], (s, p) => got.push([s, p]));
+test('binance.js: tick stream subscribes to trade+bookTicker, parses ms trades, rotates host on failure', async () => {
+  const B = require('../public/binance.js'), urls = [];
+  class FakeWS { constructor(u) { urls.push(u); setTimeout(() => this.onclose && this.onclose(), 0); } close() {} }
+  const h = B.streamTicks(FakeWS, ['BTC', 'ETH'], () => {}, () => {});
   await new Promise(r => setTimeout(r, 3200)); h.close();
-  assert.ok(urls.length >= 2 && urls[0] !== urls[1] && urls[0].includes('btcusdt@miniTicker/ethusdt@miniTicker'));
-  const ws2 = []; class W2 { constructor() { ws2.push(this); } close() {} }
-  const h2 = B.streamPrices(W2, ['BTC'], (s, p) => got.push([s, p]));
-  ws2[0].onmessage({ data: JSON.stringify({ stream: 'btcusdt@miniTicker', data: { s: 'BTCUSDT', c: '47000.5' } }) }); h2.close();
-  assert.deepStrictEqual(got[0], ['BTC', 47000.5]);
+  assert.ok(urls.length >= 2 && urls[0] !== urls[1]);
+  assert.ok(urls[0].includes('btcusdt@trade/btcusdt@bookTicker/ethusdt@trade/ethusdt@bookTicker'));
+  const ws = [], trades = [], books = []; class W2 { constructor() { ws.push(this); } close() {} }
+  const h2 = B.streamTicks(W2, ['BTC'], t => trades.push(t), b => books.push(b));
+  ws[0].onmessage({ data: JSON.stringify({ stream: 'btcusdt@trade', data: { e: 'trade', E: 1700000000123, s: 'BTCUSDT', t: 1, p: '47000.50', q: '0.012', T: 1700000000120, m: true } }) });
+  ws[0].onmessage({ data: JSON.stringify({ stream: 'btcusdt@bookTicker', data: { u: 5, s: 'BTCUSDT', b: '47000.4', B: '1', a: '47000.6', A: '2' } }) });
+  h2.close();
+  assert.deepStrictEqual(trades[0], { symbol: 'BTC', price: 47000.5, qty: 0.012, time: 1700000000120, sell: true });
+  assert.deepStrictEqual(books[0], { symbol: 'BTC', bid: 47000.4, ask: 47000.6 });
+});
+test('rMultiple matches simulate() accounting', () => {
+  assert.ok(Math.abs(E.rMultiple(100, 110, 1, 95, 0) - 2) < 1e-9);
+  assert.ok(Math.abs(E.rMultiple(100, 90, -1, 105, 0) - 2) < 1e-9);
+  assert.ok(Math.abs(E.rMultiple(100, 95, 1, 95, 0.001) - (-1 - 0.195 / 5)) < 1e-9);
 });

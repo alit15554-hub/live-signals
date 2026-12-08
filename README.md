@@ -14,8 +14,11 @@ npm test
    remembers the one that worked.
 2. Browser direct: if the server can't reach Binance, the page fetches the same klines itself (your browser may
    be allowed where the server isn't). The source pill then says "(browser direct)".
-3. WebSocket `miniTicker` stream (`data-stream.binance.vision`, then `stream.binance.com`) for real-time prices on
-   open signal cards, auto-reconnecting and rotating hosts.
+3. WebSocket, tick by tick: `@trade` (every individual trade, millisecond timestamps) and `@bookTicker` (live
+   best bid/ask) from `data-stream.binance.vision`, then `stream.binance.com`, auto-reconnecting. Every tick updates
+   memory immediately and the screen repaints once per animation frame. Open signals are checked on every trade and
+   close the instant a trade prints through the stop or target (marked "tick" in history). The header shows
+   ticks/second and how many ms behind the exchange you are.
 Signals themselves still use closed candles only.
 
 **How it works**

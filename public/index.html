@@ -25,12 +25,15 @@ th{color:var(--mut);font-weight:500;font-size:12px}.scroll{overflow-x:auto;backg
 .kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px}.kpi small{color:var(--mut)}.kpi b{display:block;font-size:20px}
 button{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:5px 10px;cursor:pointer}
 .note{color:var(--mut);font-size:12px;margin-top:30px;border-top:1px solid var(--line);padding-top:14px}
+.tiles{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-variant-numeric:tabular-nums}
+.tile .p{font-size:19px;font-weight:600;transition:color .15s}.tile small{color:var(--mut);display:block}.flu{color:var(--up)!important}.fld{color:var(--dn)!important}
 </style></head><body>
 <div id="banner"></div>
 <header><h1>Live Signals <span class="mut" style="font-weight:400">· crypto · backtest-gated</span></h1>
-<div class="row" style="align-items:center"><span class="pill" id="src">loading…</span><span class="pill" id="ws">price stream: off</span><span class="pill" id="upd"></span><button id="reset" title="Clear the saved live record">Reset record</button></div></header>
+<div class="row" style="align-items:center"><span class="pill" id="src">loading…</span><span class="pill" id="ws">ticks: off</span><span class="pill" id="tps"></span><span class="pill" id="upd"></span><button id="reset" title="Clear the saved live record">Reset record</button></div></header>
 <main>
 <h2>Live record (real, forward-tested)</h2><div class="kpis" id="kpis"></div>
+<h2>Live ticks (every trade, millisecond timestamps)</h2><div id="ticks" class="grid tiles"></div>
 <h2>Open signals</h2><div id="open" class="grid"></div>
 <h2>Strategy scoreboard (walk-forward: unseen last 40% of history, after fees &amp; slippage)</h2>
 <div class="scroll"><table id="board"></table></div><p><button id="toggle"></button></p>

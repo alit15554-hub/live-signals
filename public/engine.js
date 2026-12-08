@@ -127,6 +127,11 @@
   // ---------- trade simulation (shared by backtest and live ledger) ----------
   const COSTS = { fee: 0.001, slip: 0.0005, maxHold: 48 }; // 0.1% per side, 0.05% slippage
 
+  // Net result in R (1R = initial risk) after fees on both sides.
+  function rMultiple(entry, exit, dir, sl, fee) {
+    return (dir * (exit - entry) - (fee == null ? COSTS.fee : fee) * (entry + exit)) / (dir * (entry - sl));
+  }
+
   // Walks candles from index k0 with a filled entry. Stop is checked before target in the same
   // candle (pessimistic). Returns {status:'open'} if no exit yet.
   function simulate(c, k0, entry, dir, sl, tpR, o) {
@@ -143,8 +148,7 @@
       else if (hitTP) { exit = tp; status = 'tp'; }
       else if (k === k0 + o.maxHold - 1) { exit = c[k].c; status = 'timeout'; }
       if (status) {
-        const R = (dir * (exit - entry) - o.fee * (entry + exit)) / risk;
-        return { status, exitIdx: k, exit, R };
+        return { status, exitIdx: k, exit, R: rMultiple(entry, exit, dir, sl, o.fee) };
       }
     }
     return { status: 'open' };
@@ -196,6 +200,6 @@
     return { sigs, is, oos, all, qualified: fails.length === 0, fails };
   }
 
-  Object.assign(E, { ema, sma, rsi, atr, indicators, STRATEGIES, COSTS, GATE, simulate, backtest, stats, qualify });
+  Object.assign(E, { ema, sma, rsi, atr, indicators, STRATEGIES, COSTS, GATE, simulate, rMultiple, backtest, stats, qualify });
   if (typeof module !== 'undefined' && module.exports) module.exports = E; else root.Engine = E;
 })(typeof self !== 'undefined' ? self : this);
