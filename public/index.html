@@ -35,7 +35,7 @@ button{background:var(--card);color:var(--tx);border:1px solid var(--line);borde
 <h2>Live record (real, forward-tested)</h2><div class="kpis" id="kpis"></div>
 <h2>Live ticks (every trade, millisecond timestamps)</h2><div id="ticks" class="grid tiles"></div>
 <h2>Open signals</h2><div id="open" class="grid"></div>
-<h2>Strategy scoreboard (walk-forward: unseen last 40% of history, after fees &amp; slippage)</h2>
+<h2>Strategy scoreboard (each strategy x timeframe judged across all coins together, on the unseen last 40% of history, after fees &amp; slippage)</h2>
 <div class="scroll"><table id="board"></table></div><p><button id="toggle"></button></p>
 <h2>Signal history</h2><div class="scroll"><table id="ledger"></table></div>
 <p class="note"><b>No signal service can promise that every signal wins.</b> A signal only appears here if its strategy passed a walk-forward backtest with costs; it is dropped again automatically if its live results turn negative. Backtests can still overfit, and testing many combinations produces some lucky passes — the live record above is the honest measure. Results in R (1R = amount risked). Not financial advice.</p>

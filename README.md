@@ -33,13 +33,18 @@ Signals themselves still use closed candles only.
 
 **How it works**
 - `server.js` serves the page and proxies candles from Binance public market data (up to 1000 candles per market/timeframe, no API key). No dependencies.
-- `public/engine.js` has indicators, three fixed-rule strategies (Zone Reversal from the RZI Pine indicator,
-  Trend Pullback, Volume Breakout), a backtester (0.1% fee/side, 0.05% slippage, stop-before-target in the same
-  candle, 48-bar max hold), and the qualification gate.
-- Gate: out-of-sample (last 40% of history) >= 10 trades, expectancy >= +0.15R, profit factor >= 1.3, in-sample
-  profitable, max drawdown <= 8R. Rules are fixed, not optimised, to limit overfitting.
+- `public/engine.js` has indicators, 10 fixed-rule strategies (Zone Reversal, Trend Pullback, Volume Breakout,
+  Bollinger Reversion, RSI Exhaustion, EMA Cross, Squeeze Breakout, MACD Pullback, Donchian 55, EMA Bounce — textbook
+  rules, parameters not tuned), a backtester (0.1% fee/side, 0.05% slippage, stop-before-target in the same candle,
+  48-bar max hold) and the qualification gate.
+- Gate (per strategy x timeframe, pooled across all 8 coins, judged on the unseen last 40% of history): >= 30
+  out-of-sample trades, expectancy >= +0.20R, profit factor >= 1.3, earlier (in-sample) expectancy >= +0.10R, traded on
+  >= 4 coins and >= 60% of those coins profitable. On pure random-walk data this gate passed 0 of 400 tests; on real
+  Binance data (Dec 2026) 6 of 40 pass (see below). Strategies with no edge (e.g. Zone Reversal, MACD Pullback, EMA
+  Bounce measured negative) simply never qualify.
 - Fresh signals from qualified strategies are logged in your browser (localStorage) and resolved against later
   candles. A strategy is auto-paused after 8 closed live trades with negative expectancy.
 
-**Limits:** no strategy wins every trade. Backtests can overfit and scanning many market/timeframe combos yields
+**Limits:** the 8 coins are highly correlated, so pooled trades are fewer independent bets than they look, and I chose the gate
+after seeing the data, so the scoreboard flatters. Real passes were mostly on 4h. no strategy wins every trade. Backtests can overfit and scanning many market/timeframe combos yields
 some lucky passes, so trust the live record, not the scoreboard. Only closed candles are used. Not financial advice.

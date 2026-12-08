@@ -39,9 +39,19 @@
     }
     return out;
   }
+
+  function stdev(a, n) {
+    const out = new Array(a.length).fill(NaN);
+    for (let i = n - 1; i < a.length; i++) { let m = 0; for (let k = i - n + 1; k <= i; k++) m += a[k]; m /= n; let v = 0; for (let k = i - n + 1; k <= i; k++) v += (a[k] - m) * (a[k] - m); out[i] = Math.sqrt(v / n); }
+    return out;
+  }
   function indicators(c) {
     const close = c.map(x => x.c);
-    return { ema50: ema(close, 50), ema200: ema(close, 200), rsi: rsi(close, 14), atr: atr(c, 14), vol: sma(c.map(x => x.v), 20) };
+    const mid = sma(close, 20), sd = stdev(close, 20), e12 = ema(close, 12), e26 = ema(close, 26);
+    const macd = close.map((_, i) => e12[i] - e26[i]), sig = ema(macd.map(x => isNaN(x) ? 0 : x), 9);
+    return { ema20: ema(close, 20), ema50: ema(close, 50), ema200: ema(close, 200), rsi: rsi(close, 14), rsi3: rsi(close, 3), atr: atr(c, 14), vol: sma(c.map(x => x.v), 20),
+      bbMid: mid, bbUp: mid.map((m, i) => m + 2 * sd[i]), bbLo: mid.map((m, i) => m - 2 * sd[i]), bbW: mid.map((m, i) => 4 * sd[i] / m),
+      macdHist: macd.map((m, i) => isNaN(m) || i < 34 ? NaN : m - sig[i]), macd };
   }
 
   // ---------- strategies: (candles, ind) -> array of null | {side, sl, tpR} ----------
@@ -118,10 +128,75 @@
     return sigs;
   }
 
+
+  // ---- additional candidate strategies (textbook rules, fixed parameters, not tuned) ----
+  const mk = () => ({ sigs: null });
+  function simple(c, from, fn) { const sigs = new Array(c.length).fill(null); for (let i = from; i < c.length; i++) sigs[i] = fn(i) || null; return sigs; }
+
+  // Bollinger mean reversion: close back inside the lower/upper band with RSI stretched, with the 200 EMA trend.
+  function bbReversion(c, ind) {
+    return simple(c, 201, i => { const a = ind.atr[i]; if (!(a > 0)) return null;
+      if (c[i - 1].c < ind.bbLo[i - 1] && c[i].c > ind.bbLo[i] && c[i].c > c[i].o && ind.rsi[i] < 45 && c[i].c > ind.ema200[i]) return { side: 'long', sl: c[i].c - 1.5 * a, tpR: 1.5 };
+      if (c[i - 1].c > ind.bbUp[i - 1] && c[i].c < ind.bbUp[i] && c[i].c < c[i].o && ind.rsi[i] > 55 && c[i].c < ind.ema200[i]) return { side: 'short', sl: c[i].c + 1.5 * a, tpR: 1.5 };
+      return null; });
+  }
+  // Short-term RSI(3) exhaustion against the 200 EMA trend, quick 1R target.
+  function rsiExhaustion(c, ind) {
+    return simple(c, 201, i => { const a = ind.atr[i]; if (!(a > 0)) return null;
+      if (ind.rsi3[i] < 12 && c[i].c > ind.ema200[i]) return { side: 'long', sl: c[i].c - 2 * a, tpR: 1 };
+      if (ind.rsi3[i] > 88 && c[i].c < ind.ema200[i]) return { side: 'short', sl: c[i].c + 2 * a, tpR: 1 };
+      return null; });
+  }
+  // 20/50 EMA cross in the direction of the 200 EMA.
+  function emaCross(c, ind) {
+    return simple(c, 201, i => { const a = ind.atr[i]; if (!(a > 0)) return null;
+      if (ind.ema20[i - 1] <= ind.ema50[i - 1] && ind.ema20[i] > ind.ema50[i] && c[i].c > ind.ema200[i]) return { side: 'long', sl: c[i].c - 2 * a, tpR: 3 };
+      if (ind.ema20[i - 1] >= ind.ema50[i - 1] && ind.ema20[i] < ind.ema50[i] && c[i].c < ind.ema200[i]) return { side: 'short', sl: c[i].c + 2 * a, tpR: 3 };
+      return null; });
+  }
+  // Volatility squeeze: Bollinger width near its 60-bar low, then a close outside the band on volume.
+  function squeeze(c, ind) {
+    return simple(c, 201, i => { const a = ind.atr[i]; if (!(a > 0) || !(ind.vol[i] > 0)) return null;
+      let mn = Infinity; for (let k = i - 60; k < i; k++) mn = Math.min(mn, ind.bbW[k]);
+      if (!(ind.bbW[i - 1] <= mn * 1.1) || c[i].v < 1.2 * ind.vol[i]) return null;
+      if (c[i].c > ind.bbUp[i] && c[i].c > ind.ema200[i]) return { side: 'long', sl: ind.bbMid[i], tpR: 2 };
+      if (c[i].c < ind.bbLo[i] && c[i].c < ind.ema200[i]) return { side: 'short', sl: ind.bbMid[i], tpR: 2 };
+      return null; });
+  }
+  // MACD histogram turns up while MACD is still below zero (pullback recovery) in an uptrend; mirrored for shorts.
+  function macdPullback(c, ind) {
+    return simple(c, 240, i => { const a = ind.atr[i]; if (!(a > 0)) return null;
+      if (ind.macdHist[i - 1] <= 0 && ind.macdHist[i] > 0 && ind.macd[i] < 0 && c[i].c > ind.ema200[i]) return { side: 'long', sl: c[i].c - 1.5 * a, tpR: 2 };
+      if (ind.macdHist[i - 1] >= 0 && ind.macdHist[i] < 0 && ind.macd[i] > 0 && c[i].c < ind.ema200[i]) return { side: 'short', sl: c[i].c + 1.5 * a, tpR: 2 };
+      return null; });
+  }
+  // 55-bar Donchian breakout (turtle-style) with the 200 EMA filter, wide stop, 3R target.
+  function donchian55(c, ind) {
+    return simple(c, 256, i => { const a = ind.atr[i]; if (!(a > 0)) return null;
+      let hh = -Infinity, ll = Infinity; for (let k = i - 55; k < i; k++) { hh = Math.max(hh, c[k].h); ll = Math.min(ll, c[k].l); }
+      if (c[i].c > hh && c[i].c > ind.ema200[i]) return { side: 'long', sl: c[i].c - 3 * a, tpR: 3 };
+      if (c[i].c < ll && c[i].c < ind.ema200[i]) return { side: 'short', sl: c[i].c + 3 * a, tpR: 3 };
+      return null; });
+  }
+  // Trend bounce: in a 50>200 trend, price dips to the 20 EMA and prints a confirming candle.
+  function emaBounce(c, ind) {
+    return simple(c, 201, i => { const a = ind.atr[i]; if (!(a > 0)) return null;
+      if (ind.ema50[i] > ind.ema200[i] && c[i].l <= ind.ema20[i] + 0.3 * a && c[i].c > ind.ema20[i] && candleConfirm(c, i, 'long', 1.5)) { const sl = c[i].l - 0.1 * a, r = c[i].c - sl; if (r >= 0.3 * a && r <= 3 * a) return { side: 'long', sl, tpR: 2 }; }
+      if (ind.ema50[i] < ind.ema200[i] && c[i].h >= ind.ema20[i] - 0.3 * a && c[i].c < ind.ema20[i] && candleConfirm(c, i, 'short', 1.5)) { const sl = c[i].h + 0.1 * a, r = sl - c[i].c; if (r >= 0.3 * a && r <= 3 * a) return { side: 'short', sl, tpR: 2 }; }
+      return null; });
+  }
+
   const STRATEGIES = {
     zone: { name: 'Zone Reversal', run: zoneReversal },
     trend: { name: 'Trend Pullback', run: trendPullback },
     breakout: { name: 'Volume Breakout', run: breakout },
+    bbrev: { name: 'Bollinger Reversion', run: bbReversion },
+    rsix: { name: 'RSI Exhaustion', run: rsiExhaustion },
+    emax: { name: 'EMA Cross', run: emaCross },
+    squeeze: { name: 'Squeeze Breakout', run: squeeze },
+    macd: { name: 'MACD Pullback', run: macdPullback },
+    donch: { name: 'Donchian 55', run: donchian55 },
+    bounce: { name: 'EMA Bounce', run: emaBounce },
   };
 
   // ---------- trade simulation (shared by backtest and live ledger) ----------
@@ -200,6 +275,25 @@
     return { sigs, is, oos, all, qualified: fails.length === 0, fails };
   }
 
-  Object.assign(E, { ema, sma, rsi, atr, indicators, STRATEGIES, COSTS, GATE, simulate, rMultiple, backtest, stats, qualify });
+  // Strategy-level gate: judge a strategy on one timeframe across ALL coins together (more trades, no cherry-picking
+  // a lucky coin), on the unseen last 40%, and require the edge to be broad (most coins positive) and not only recent.
+  const POOL_GATE = { minOosTrades: 30, minOosExpR: 0.2, minOosPF: 1.3, minIsExpR: 0.1, minCoins: 4, minCoinShare: 0.6 };
+  function qualifyPooled(seriesList, key, inds) {
+    const isT = [], ooT = [], per = [], sigsList = [];
+    seriesList.forEach((c, n) => {
+      const ind = inds ? inds[n] : indicators(c), sigs = STRATEGIES[key].run(c, ind), sp = Math.floor(c.length * 0.6);
+      isT.push(...backtest(c, sigs, 210, sp)); const b = backtest(c, sigs, sp, c.length); ooT.push(...b); per.push(stats(b)); sigsList.push(sigs);
+    });
+    const is = stats(isT), oos = stats(ooT), withT = per.filter(p => p.trades >= 3), share = withT.length ? withT.filter(p => p.expR > 0).length / withT.length : 0, G = POOL_GATE, fails = [];
+    if (oos.trades < G.minOosTrades) fails.push('only ' + oos.trades + ' out-of-sample trades');
+    if (oos.expR < G.minOosExpR) fails.push('out-of-sample expectancy ' + oos.expR.toFixed(2) + 'R');
+    if (oos.pf < G.minOosPF) fails.push('out-of-sample profit factor ' + oos.pf.toFixed(2));
+    if (is.expR < G.minIsExpR) fails.push('in-sample expectancy ' + is.expR.toFixed(2) + 'R');
+    if (withT.length < G.minCoins) fails.push('traded on only ' + withT.length + ' coins');
+    else if (share < G.minCoinShare) fails.push('only ' + Math.round(share * 100) + '% of coins profitable');
+    return { is, oos, coins: withT.length, coinShare: share, qualified: fails.length === 0, fails, sigsList };
+  }
+
+  Object.assign(E, { qualifyPooled, POOL_GATE, ema, sma, rsi, atr, indicators, STRATEGIES, COSTS, GATE, simulate, rMultiple, backtest, stats, qualify });
   if (typeof module !== 'undefined' && module.exports) module.exports = E; else root.Engine = E;
 })(typeof self !== 'undefined' ? self : this);

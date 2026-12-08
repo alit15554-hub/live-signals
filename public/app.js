@@ -37,8 +37,10 @@
   }
 
   // Refresh one timeframe for all symbols. Candles must be fully closed and up to date (exchange time).
+  // Qualification is per strategy x timeframe, pooled across all coins (see Engine.qualifyPooled).
+  let pools = [];
   async function refreshTf(tf, retries) {
-    const out = []; failures = failures.filter(f => !f.includes(' ' + tf + ':'));
+    const got = []; failures = failures.filter(f => !f.includes(' ' + tf + ':'));
     await Promise.all(cfg.symbols.map(async s => {
       try {
         let d, fr;
@@ -49,10 +51,15 @@
         }
         const c = d.candles.filter(x => x.t + TFMS[tf] <= serverNow());
         if (c.length < 300) throw new Error('only ' + c.length + ' candles');
-        const ind = E.indicators(c), fresh = L.candlesFresh(c, serverNow(), TFMS[tf]).fresh;
-        for (const key of Object.keys(E.STRATEGIES)) out.push({ symbol: s, tf, key, c, fresh, q: E.qualify(c, key, ind) });
+        got.push({ symbol: s, c, fresh: L.candlesFresh(c, serverNow(), TFMS[tf]).fresh });
       } catch (e) { failures.push(`${s} ${tf}: ${e.message}`); }
     }));
+    const out = [], inds = got.map(x => E.indicators(x.c));
+    pools = pools.filter(p => p.tf !== tf);
+    for (const key of Object.keys(E.STRATEGIES)) {
+      const pool = E.qualifyPooled(got.map(x => x.c), key, inds); pools.push({ tf, key, pool });
+      got.forEach((x, n) => out.push({ symbol: x.symbol, tf, key, c: x.c, fresh: x.fresh, q: { qualified: pool.qualified, fails: pool.fails, sigs: pool.sigsList[n], oos: pool.oos } }));
+    }
     results = results.filter(r => r.tf !== tf).concat(out);
   }
 
@@ -86,7 +93,7 @@
     else if (now - lastMsg > L.TICK_MAX_AGE) problems.push(`no tick for ${Math.round((now - lastMsg) / 1000)}s`);
     if (!clockOk) problems.push('could not read Binance server time');
     else if (Math.abs(clockOffset) > 2000) problems.push(`your clock is ${Math.round(clockOffset / 1000)}s off Binance (corrected automatically)`);
-    const late = results.filter(r => !r.fresh && r.key === 'zone').map(r => r.symbol + ' ' + r.tf);
+    const late = results.filter(r => !r.fresh && r.key === Object.keys(E.STRATEGIES)[0]).map(r => r.symbol + ' ' + r.tf);
     if (late.length) problems.push('late candle data: ' + late.slice(0, 4).join(', ') + (late.length > 4 ? '…' : ''));
     const fatal = !window.WebSocket || !wsLive || now - lastMsg > L.TICK_MAX_AGE || !clockOk;
     return { ok: !fatal, problems };
@@ -165,13 +172,13 @@
     const sk = [...skipped.values()].sort((a, b) => b.at - a.at).slice(0, 6);
     if (sk.length) $('open').innerHTML += `<div class="card" style="grid-column:1/-1"><small class="mut">REFUSED (not entered, not counted): ` + sk.map(s => `${s.symbol} ${s.tf} ${s.side} — ${s.reason}`).join(' · ') + '</small></div>';
 
-    const sorted = results.slice().sort((a, b) => (b.q.qualified - a.q.qualified) || (b.q.oos.expR - a.q.oos.expR));
+    const sorted = pools.slice().sort((a, b) => (b.pool.qualified - a.pool.qualified) || (b.pool.oos.expR - a.pool.oos.expR));
     const rows = showAll ? sorted : sorted.slice(0, 20);
     $('toggle').textContent = showAll ? 'Show top 20' : `Show all ${sorted.length}`;
-    $('board').innerHTML = '<tr><th>Market</th><th>TF</th><th>Strategy</th><th>OOS trades</th><th>Win</th><th>Avg R</th><th>PF</th><th>Max DD</th><th>Status</th></tr>' +
-      rows.map(r => { const o = r.q.oos, p = paused.has(r.key);
-        const status = p ? '<span class="dn">paused (live losing)</span>' : r.q.qualified ? '<span class="up">● qualified</span>' : `<span class="mut" title="${r.q.fails.join('; ')}">not qualified</span>`;
-        return `<tr style="${r.q.qualified ? '' : 'opacity:.55'}"><td>${r.symbol}</td><td>${r.tf}</td><td>${E.STRATEGIES[r.key].name}</td><td>${o.trades}</td><td>${(o.winRate * 100).toFixed(0)}%</td><td class="${o.expR >= 0 ? 'up' : 'dn'}">${R(o.expR)}</td><td>${o.pf.toFixed(2)}</td><td>${r.q.all.maxDD.toFixed(1)}R</td><td>${status}</td></tr>`; }).join('');
+    $('board').innerHTML = '<tr><th>TF</th><th>Strategy</th><th>OOS trades</th><th>Win</th><th>Avg R</th><th>PF</th><th>Earlier avg R</th><th>Coins profitable</th><th>Status</th></tr>' +
+      rows.map(({ tf, key, pool }) => { const o = pool.oos, p = paused.has(key);
+        const status = p ? '<span class="dn">paused (live losing)</span>' : pool.qualified ? '<span class="up">● qualified</span>' : `<span class="mut" title="${pool.fails.join('; ')}">not qualified</span>`;
+        return `<tr style="${pool.qualified ? '' : 'opacity:.55'}"><td>${tf}</td><td>${E.STRATEGIES[key].name}</td><td>${o.trades}</td><td>${(o.winRate * 100).toFixed(0)}%</td><td class="${o.expR >= 0 ? 'up' : 'dn'}">${R(o.expR)}</td><td>${o.pf.toFixed(2)}</td><td>${R(pool.is.expR)}</td><td>${Math.round(pool.coinShare * 100)}% of ${pool.coins}</td><td>${status}</td></tr>`; }).join('');
 
     const hist = ledger.slice().sort((a, b) => b.t - a.t).slice(0, 60);
     $('ledger').innerHTML = hist.length ? '<tr><th>Filled</th><th>Market</th><th>Strategy</th><th>Side</th><th>Entry</th><th>Result</th></tr>' + hist.map(x =>

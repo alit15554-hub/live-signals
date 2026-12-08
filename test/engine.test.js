@@ -116,3 +116,13 @@ test('live.js: candle freshness uses exchange time and a 3s publish grace', () =
   assert.equal(L.candlesFresh(mk(8 * H), 10 * H + 8000, H).fresh, false);        // missing past grace = late feed
   assert.equal(L.candlesFresh(mk(5 * H), 10 * H + 8000, H).fresh, false);
 });
+
+test('pooled gate: noise coins do not qualify; sigsList lines up with series', () => {
+  const series = Array.from({ length: 8 }, (_, i) => synth('N' + i, '1h', 1000, 500 + i, true)); let passes = 0;
+  for (const k of Object.keys(E.STRATEGIES)) { const q = E.qualifyPooled(series, k); assert.equal(q.sigsList.length, 8); assert.equal(q.sigsList[0].length, 1000); assert.equal(q.qualified, q.fails.length === 0); if (q.qualified) passes++; }
+  assert.equal(passes, 0);
+});
+test('pooled gate rejects a strategy that works on one coin only', () => {
+  const series = [synth('A', '1h', 1000, 1)]; // a single coin can never satisfy minCoins
+  assert.ok(E.qualifyPooled(series, 'breakout').fails.some(f => /coins/.test(f)));
+});
