@@ -126,3 +126,13 @@ test('pooled gate rejects a strategy that works on one coin only', () => {
   const series = [synth('A', '1h', 1000, 1)]; // a single coin can never satisfy minCoins
   assert.ok(E.qualifyPooled(series, 'breakout').fails.some(f => /coins/.test(f)));
 });
+
+test('binance.js: deep history pages backwards with endTime and merges oldest->newest', async () => {
+  const B = require('../public/binance.js'), calls = [];
+  const page = (from, n) => Array.from({ length: n }, (_, i) => [from + i, '1', '1', '1', '1', '1']);
+  const fetchImpl = async url => { const u = new URL(url), end = u.searchParams.get('endTime'); calls.push(end);
+    const hi = end ? +end : 5000, rows = page(hi - 999, 1000); return { ok: true, json: async () => rows }; };
+  const r = await B.fetchKlinesDeep(fetchImpl, 'BTC', '15m', 3);
+  assert.equal(r.candles.length, 3000); assert.equal(calls[0], undefined); assert.equal(calls[1], String(5000 - 999 - 1));
+  for (let i = 1; i < r.candles.length; i++) assert.ok(r.candles[i].t > r.candles[i - 1].t);
+});

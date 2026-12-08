@@ -20,6 +20,11 @@ npm test
    ticks/second and how many ms behind the exchange you are.
 Signals themselves still use closed candles only.
 
+**15m chart only.** `ENABLED_TF` in `server.js` selects the timeframe(s); history for 15m is 6 pages (~62 days, 5999
+candles) because 1000 candles (~10 days) let a lucky strategy pass. On those ~62 days of real Binance data all 10
+strategies lost money out of sample, so on 15m the app currently qualifies nothing and emits no signals.
+(Set `ENABLED_TF = ['15m','1h','4h','1d']` to bring the other timeframes back; 4h had 4 qualified strategies.)
+
 **Real, live, not late (`public/live.js`)** — there is no demo or synthetic mode in the app.
 - Time is Binance's server clock (offset measured at start, re-measured every 5 min), not your PC's.
 - Right after each candle closes, that timeframe is re-fetched (retrying for ~6 s); candle data older than the newest

@@ -28,16 +28,24 @@
   }
 
   // ---- candles: ask our server first; if it can't reach Binance, fetch straight from Binance in this browser ----
-  async function candles(sym, tf) {
-    try { return await j(`/api/candles?symbol=${sym}&tf=${tf}`); }
+  async function candles(sym, tf, pages) {
+    try { return await j(`/api/candles?symbol=${sym}&tf=${tf}&pages=${pages || 1}`); }
     catch (serverErr) {
-      try { const d = await B.fetchKlines((u, o) => fetch(u, o), sym, tf, 1000, 6000); d.source += ' (browser direct)'; return d; }
+      try { const d = await B.fetchKlinesDeep((u, o) => fetch(u, o), sym, tf, pages || 1, 6000); d.source += ' (browser direct)'; return d; }
       catch (e) { throw new Error('server: ' + serverErr.message + ' / browser: ' + e.message); }
     }
   }
 
   // Refresh one timeframe for all symbols. Candles must be fully closed and up to date (exchange time).
   // Qualification is per strategy x timeframe, pooled across all coins (see Engine.qualifyPooled).
+  // Long history matters: 1000 candles of 15m is only ~10 days, where lucky strategies pass. Keep ~60 days and merge new bars in.
+  const hist = {};
+  async function getSeries(s, tf) {
+    const key = s + '|' + tf, pages = (cfg.pages || {})[tf] || 1, d = await candles(s, tf, hist[key] ? 1 : pages);
+    sources.add(d.source); let all = d.candles;
+    if (hist[key] && all.length) all = hist[key].filter(x => x.t < all[0].t).concat(all);
+    return (hist[key] = all.slice(-1000 * pages));
+  }
   let pools = [];
   async function refreshTf(tf, retries) {
     const got = []; failures = failures.filter(f => !f.includes(' ' + tf + ':'));
@@ -45,11 +53,11 @@
       try {
         let d, fr;
         for (let k = 0; k <= (retries || 0); k++) { // right after a close Binance may need a moment: retry
-          d = await candles(s, tf); sources.add(d.source);
-          fr = L.candlesFresh(d.candles.filter(x => x.t + TFMS[tf] <= serverNow()), serverNow(), TFMS[tf]);
+          d = await getSeries(s, tf);
+          fr = L.candlesFresh(d.filter(x => x.t + TFMS[tf] <= serverNow()), serverNow(), TFMS[tf]);
           if (fr.fresh) break; await new Promise(r => setTimeout(r, 1000));
         }
-        const c = d.candles.filter(x => x.t + TFMS[tf] <= serverNow());
+        const c = d.filter(x => x.t + TFMS[tf] <= serverNow());
         if (c.length < 300) throw new Error('only ' + c.length + ' candles');
         got.push({ symbol: s, c, fresh: L.candlesFresh(c, serverNow(), TFMS[tf]).fresh });
       } catch (e) { failures.push(`${s} ${tf}: ${e.message}`); }
