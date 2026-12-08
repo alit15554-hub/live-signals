@@ -30,6 +30,16 @@
     throw new Error(errors.join(' | '));
   }
 
+  // Binance server clock in ms (used to detect a drifting local clock and late data).
+  async function fetchServerTime(fetchImpl) {
+    const errors = [];
+    for (const host of REST_HOSTS) {
+      try { const res = await fetchImpl(host + '/api/v3/time'); if (!res.ok) throw new Error('HTTP ' + res.status); return (await res.json()).serverTime; }
+      catch (e) { errors.push(host.replace('https://', '') + ': ' + e.message); }
+    }
+    throw new Error(errors.join(' | '));
+  }
+
   // Tick-by-tick: every individual trade (@trade, millisecond timestamps) plus best bid/ask (@bookTicker).
   // onTrade({symbol, price, qty, time (trade time, ms), sell (true if aggressor sold)})
   // onBook({symbol, bid, ask}). Reconnects and rotates hosts on failure. Returns {close()}.
@@ -45,8 +55,8 @@
         try {
           const d = JSON.parse(ev.data).data; if (!d || !d.s) return;
           const symbol = d.s.replace(/USDT$/, '');
-          if (d.e === 'trade') onTrade({ symbol, price: +d.p, qty: +d.q, time: d.T, sell: !!d.m });
-          else if (d.b !== undefined && d.a !== undefined && onBook) onBook({ symbol, bid: +d.b, ask: +d.a });
+          if (d.e === 'trade') onTrade({ symbol, price: +d.p, qty: +d.q, time: d.T, sell: !!d.m, at: Date.now() });
+          else if (d.b !== undefined && d.a !== undefined && onBook) onBook({ symbol, bid: +d.b, ask: +d.a, at: Date.now() });
         } catch (e) {}
       };
       const retry = () => { if (closed) return; onStatus && onStatus(false); i++; clearTimeout(timer); timer = setTimeout(open, 3000); };
@@ -56,6 +66,6 @@
     return { close() { closed = true; clearTimeout(timer); try { ws && ws.close(); } catch (e) {} } };
   }
 
-  const B = { REST_HOSTS, WS_HOSTS, parseKlines, fetchKlines, streamTicks };
+  const B = { fetchServerTime, REST_HOSTS, WS_HOSTS, parseKlines, fetchKlines, streamTicks };
   if (typeof module !== 'undefined' && module.exports) module.exports = B; else root.Binance = B;
 })(typeof self !== 'undefined' ? self : this);

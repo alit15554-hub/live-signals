@@ -1,41 +1,28 @@
 // Zero-dependency server: serves /public and proxies Binance spot candles (tries several Binance mirrors).
-// Usage: node server.js [--demo]   (PORT env optional). --demo serves SYNTHETIC data for UI testing only.
+// Usage: node server.js   (PORT env optional). Real Binance data only; there is no demo/synthetic mode.
 const http = require('http'), fs = require('fs'), path = require('path');
 const TF = { '15m': { bin: '15m', ms: 9e5 }, '1h': { bin: '1h', ms: 36e5 }, '4h': { bin: '4h', ms: 144e5 }, '1d': { bin: '1d', ms: 864e5 } };
 const SYMBOLS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'ADA', 'LINK', 'AVAX'];
-
-// ---- seeded synthetic candles (demo + tests only) ----
-function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
-function synth(symbol, tf, n, seed, noiseOnly) {
-  let h = 0; for (const ch of symbol + tf) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  const r = rng((seed || 1) * 7919 + h), ms = (TF[tf] || TF['1h']).ms, now = Math.floor(Date.now() / ms) * ms;
-  let p = 50 + r() * 500, trend = 0; const out = [];
-  for (let i = 0; i < n; i++) {
-    if (i % 120 === 0) trend = noiseOnly ? 0 : (r() - 0.5) * 0.0016;
-    const vol = 0.006 * (0.6 + r()), o = p, c = o * (1 + trend + (r() - 0.5) * 2 * vol);
-    const hi = Math.max(o, c) * (1 + r() * vol * 0.8), lo = Math.min(o, c) * (1 - r() * vol * 0.8);
-    out.push({ t: now - (n - i) * ms, o, h: hi, l: lo, c, v: 100 * (0.5 + r()) * (r() > 0.92 ? 3 : 1) });
-    p = c;
-  }
-  return out;
-}
 
 const cache = new Map();
 const Binance = require('./public/binance.js');
 const fetchCandles = (symbol, tf) => Binance.fetchKlines(fetch, symbol, TF[tf].bin, 1000, 8000);
 
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
-function createServer(demo) {
+function createServer() {
   return http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
     const send = (code, body, type) => { res.writeHead(code, { 'Content-Type': type || 'application/json', 'Cache-Control': 'no-store' }); res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
-    if (u.pathname === '/api/config') return send(200, { symbols: SYMBOLS, timeframes: Object.keys(TF), demo });
+    if (u.pathname === '/api/config') return send(200, { symbols: SYMBOLS, timeframes: Object.keys(TF) });
+    if (u.pathname === '/api/time') {
+      try { const t0 = Date.now(), serverTime = await Binance.fetchServerTime(fetch); return send(200, { serverTime, rtt: Date.now() - t0 }); }
+      catch (e) { return send(502, { error: e.message }); }
+    }
     if (u.pathname === '/api/candles') {
       const symbol = (u.searchParams.get('symbol') || '').toUpperCase(), tf = u.searchParams.get('tf');
       if (!SYMBOLS.includes(symbol) || !TF[tf]) return send(400, { error: 'bad symbol/tf' });
-      if (demo) return send(200, { source: 'DEMO (synthetic)', candles: synth(symbol, tf, 1000, 1) });
       const key = symbol + tf, hit = cache.get(key);
-      if (hit && Date.now() - hit.at < 20000) return send(200, hit.data);
+      if (hit && Date.now() - hit.at < 1500) return send(200, hit.data);
       try { const data = await fetchCandles(symbol, tf); cache.set(key, { at: Date.now(), data }); return send(200, data); }
       catch (e) { return send(502, { error: e.message }); }
     }
@@ -44,8 +31,8 @@ function createServer(demo) {
     fs.readFile(file, (err, buf) => err ? send(404, 'not found', 'text/plain') : send(200, buf, MIME[path.extname(file)] || 'application/octet-stream'));
   });
 }
-module.exports = { fetchCandles, synth, createServer, SYMBOLS, TF };
+module.exports = { fetchCandles, createServer, SYMBOLS, TF };
 if (require.main === module) {
-  const demo = process.argv.includes('--demo'), port = process.env.PORT || 3000;
-  createServer(demo).listen(port, () => console.log(`Live Signals on http://localhost:${port}` + (demo ? '  [DEMO: synthetic data]' : '')));
+  const port = process.env.PORT || 3000;
+  createServer().listen(port, () => console.log('Live Signals (real Binance data only) on http://localhost:' + port));
 }

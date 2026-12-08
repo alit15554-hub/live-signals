@@ -5,7 +5,6 @@ walk-forward backtest, and keeps an honest forward-tested record of every signal
 
 ```
 node server.js          # live data (needs internet access to Binance), http://localhost:3000
-node server.js --demo   # synthetic data, UI testing only
 npm test
 ```
 
@@ -20,6 +19,17 @@ npm test
    close the instant a trade prints through the stop or target (marked "tick" in history). The header shows
    ticks/second and how many ms behind the exchange you are.
 Signals themselves still use closed candles only.
+
+**Real, live, not late (`public/live.js`)** — there is no demo or synthetic mode in the app.
+- Time is Binance's server clock (offset measured at start, re-measured every 5 min), not your PC's.
+- Right after each candle closes, that timeframe is re-fetched (retrying for ~6 s); candle data older than the newest
+  closed bar is flagged late and its markets produce no signals.
+- Signals are only created while the tick stream is live (a quote within 5 s) and the clock is verified; otherwise the
+  page shows "NOT LIVE — signals are paused".
+- A signal must be entered within 10% of the timeframe (60 s – 5 min) after its candle closes, at the live ask (long) /
+  bid (short), and only if that price is within 0.25R of the signal price and not through the stop. Anything else is
+  listed as "refused" and never counted, so the record cannot be flattered by fills you could not have got.
+- Synthetic candles exist only in `test/helpers.js` for unit tests.
 
 **How it works**
 - `server.js` serves the page and proxies candles from Binance public market data (up to 1000 candles per market/timeframe, no API key). No dependencies.

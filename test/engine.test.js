@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const E = require('../public/engine.js');
-const { synth } = require('../server.js');
+const { synth } = require('./helpers.js');
 
 const flat = (n, p = 100) => Array.from({ length: n }, (_, i) => ({ t: i * 3600000, o: p, h: p + 1, l: p - 1, c: p, v: 10 }));
 
@@ -88,11 +88,31 @@ test('binance.js: tick stream subscribes to trade+bookTicker, parses ms trades, 
   ws[0].onmessage({ data: JSON.stringify({ stream: 'btcusdt@trade', data: { e: 'trade', E: 1700000000123, s: 'BTCUSDT', t: 1, p: '47000.50', q: '0.012', T: 1700000000120, m: true } }) });
   ws[0].onmessage({ data: JSON.stringify({ stream: 'btcusdt@bookTicker', data: { u: 5, s: 'BTCUSDT', b: '47000.4', B: '1', a: '47000.6', A: '2' } }) });
   h2.close();
-  assert.deepStrictEqual(trades[0], { symbol: 'BTC', price: 47000.5, qty: 0.012, time: 1700000000120, sell: true });
-  assert.deepStrictEqual(books[0], { symbol: 'BTC', bid: 47000.4, ask: 47000.6 });
+  assert.ok(trades[0].at > 0); delete trades[0].at; assert.deepStrictEqual(trades[0], { symbol: 'BTC', price: 47000.5, qty: 0.012, time: 1700000000120, sell: true });
+  assert.ok(books[0].at > 0); delete books[0].at; assert.deepStrictEqual(books[0], { symbol: 'BTC', bid: 47000.4, ask: 47000.6 });
 });
 test('rMultiple matches simulate() accounting', () => {
   assert.ok(Math.abs(E.rMultiple(100, 110, 1, 95, 0) - 2) < 1e-9);
   assert.ok(Math.abs(E.rMultiple(100, 90, -1, 105, 0) - 2) < 1e-9);
   assert.ok(Math.abs(E.rMultiple(100, 95, 1, 95, 0.001) - (-1 - 0.195 / 5)) < 1e-9);
+});
+
+test('live.js: late signals, stale feeds, vanished entries are refused', () => {
+  const L = require('../public/live.js'), H = 36e5, now = 10 * H + 20000, book = { bid: 100, ask: 100.1, at: 1000 };
+  const base = { sig: { side: 'long', sl: 98, tpR: 2 }, sigPx: 100, barClose: 10 * H, now, book, localNow: 2000, tfMs: H };
+  assert.equal(L.decide(base).action, 'enter'); assert.equal(L.decide(base).fill, 100.1);
+  assert.match(L.decide({ ...base, now: 10 * H + 400000 }).reason, /late/);
+  assert.equal(L.decide({ ...base, localNow: 9000 }).action, 'wait');          // quote 8s old
+  assert.match(L.decide({ ...base, book: { bid: 101, ask: 101, at: 1000 } }).reason, /moved/);   // 1R away on 2 risk? 0.5R
+  assert.match(L.decide({ ...base, book: { bid: 97, ask: 97.1, at: 1000 } }).reason, /stop/);
+  const short = { ...base, sig: { side: 'short', sl: 102, tpR: 2 } };
+  assert.equal(L.decide(short).fill, 100);                                       // short fills at the bid
+  assert.equal(L.signalMaxAge(9e5), 90000); assert.equal(L.signalMaxAge(864e5), 300000);
+});
+test('live.js: candle freshness uses exchange time and a 3s publish grace', () => {
+  const L = require('../public/live.js'), H = 36e5, mk = t => [{ t }];
+  assert.equal(L.candlesFresh(mk(9 * H), 10 * H + 5000, H).fresh, true);         // newest closed bar present
+  assert.equal(L.candlesFresh(mk(8 * H), 10 * H + 1000, H).fresh, true);         // just closed, in grace
+  assert.equal(L.candlesFresh(mk(8 * H), 10 * H + 8000, H).fresh, false);        // missing past grace = late feed
+  assert.equal(L.candlesFresh(mk(5 * H), 10 * H + 8000, H).fresh, false);
 });
