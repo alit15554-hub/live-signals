@@ -1,0 +1,2 @@
+{ "name": "live-signals", "version": "0.1.0", "private": true,
+  "scripts": { "start": "node server.js", "demo": "node server.js --demo", "test": "node --test test/engine.test.js" } }

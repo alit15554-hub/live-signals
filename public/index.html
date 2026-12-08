@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live Signals</title>
+<style>
+:root{--bg:#0e1116;--card:#171b22;--line:#262c36;--tx:#e6e9ee;--mut:#8b94a3;--up:#2fb985;--dn:#e5605c;--amb:#e0a43b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--line)}
+h1{font-size:17px;margin:0}h2{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin:26px 0 10px}
+main{max-width:1180px;margin:0 auto;padding:0 20px 60px}
+.pill{padding:3px 9px;border-radius:99px;border:1px solid var(--line);color:var(--mut);font-size:12px}
+.banner{background:#3a2a10;border-bottom:1px solid #6b4b14;color:#f2c879;padding:8px 20px;font-size:13px}
+.err{background:#3a1616;border-bottom:1px solid #7a2b2b;color:#f0a3a0;padding:8px 20px;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.card.long{border-left:3px solid var(--up)}.card.short{border-left:3px solid var(--dn)}
+.row{display:flex;justify-content:space-between;gap:8px}.mut{color:var(--mut)}.up{color:var(--up)}.dn{color:var(--dn)}.amb{color:var(--amb)}
+.big{font-size:17px;font-weight:600}
+.lv{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0;font-variant-numeric:tabular-nums}
+.lv div{background:#10141a;border-radius:6px;padding:6px 8px}.lv small{display:block;color:var(--mut);font-size:11px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mut);font-weight:500;font-size:12px}.scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:10px}
+.empty{padding:22px;color:var(--mut);text-align:center}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px}.kpi small{color:var(--mut)}.kpi b{display:block;font-size:20px}
+button{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:5px 10px;cursor:pointer}
+.note{color:var(--mut);font-size:12px;margin-top:30px;border-top:1px solid var(--line);padding-top:14px}
+</style></head><body>
+<div id="banner"></div>
+<header><h1>Live Signals <span class="mut" style="font-weight:400">· crypto · backtest-gated</span></h1>
+<div class="row" style="align-items:center"><span class="pill" id="src">loading…</span><span class="pill" id="upd"></span><button id="reset" title="Clear the saved live record">Reset record</button></div></header>
+<main>
+<h2>Live record (real, forward-tested)</h2><div class="kpis" id="kpis"></div>
+<h2>Open signals</h2><div id="open" class="grid"></div>
+<h2>Strategy scoreboard (walk-forward: unseen last 40% of history, after fees &amp; slippage)</h2>
+<div class="scroll"><table id="board"></table></div><p><button id="toggle"></button></p>
+<h2>Signal history</h2><div class="scroll"><table id="ledger"></table></div>
+<p class="note"><b>No signal service can promise that every signal wins.</b> A signal only appears here if its strategy passed a walk-forward backtest with costs; it is dropped again automatically if its live results turn negative. Backtests can still overfit, and testing many combinations produces some lucky passes — the live record above is the honest measure. Results in R (1R = amount risked). Not financial advice.</p>
+</main><script src="engine.js"></script><script src="app.js"></script></body></html>
